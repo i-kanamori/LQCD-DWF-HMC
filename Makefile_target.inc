@@ -251,36 +251,62 @@ ifeq ($(use_accel_impl),openacc)
   LDFLAGS  += -acc
 endif
 
+# use_device_arch selects the target of nvc++ (-gpu=ccXY).
+# Ported from LQCD-DWF-solver (commit 01c803d) without the CUDA_ARCH part,
+# since this code has only the OpenACC implementation.
 ifeq ($(use_device_arch),kepler)
-  CXXFLAGS += -gpu=ptxinfo,cc35,maxregcount:
-  LDFLAGS  += -gpu=ptxinfo,cc35,maxregcount:
+  DEVICE_CC = cc35
 endif
 ifeq ($(use_device_arch),pascal)
-  CXXFLAGS += -gpu=ptxinfo,cc60,maxregcount:
-  LDFLAGS  += -gpu=ptxinfo,cc60,maxregcount:
+  DEVICE_CC = cc60
 endif
 ifeq ($(use_device_arch),volta)
-  CXXFLAGS += -gpu=ptxinfo,cc70,maxregcount:
-  LDFLAGS  += -gpu=ptxinfo,cc70,maxregcount:
+  DEVICE_CC = cc70
 endif
 ifeq ($(use_device_arch),ampere)
-  CXXFLAGS += -gpu=ptxinfo,cc80,maxregcount:
-  LDFLAGS  += -gpu=ptxinfo,cc80,maxregcount:
+  DEVICE_CC = cc80
 endif
 ifeq ($(use_device_arch),hopper)
-  CXXFLAGS += -gpu=ptxinfo,cc90,maxregcount:
-  LDFLAGS  += -gpu=ptxinfo,cc90,maxregcount:
+  DEVICE_CC = cc90
 endif
-ifeq ($(use_device_arch),rumors)
-  CXXFLAGS += -gpu=ptxinfo,cc100,maxregcount:
-  LDFLAGS  += -gpu=ptxinfo,cc100,maxregcount:
+# Data center Blackwell (B100, B200, GB200), sm_100. Blackwell is split over
+# two compute capability families: 10.x here, and 12.x for gb10 below.
+# Code of one family does not run on the other one.
+# "rumors" is the former name of this value and is kept for compatibility.
+ifneq ($(filter blackwell rumors,$(use_device_arch)),)
+  DEVICE_CC = cc100
+endif
+ifeq ($(use_device_arch),gb10)
+  # GB10 (Grace-Blackwell superchip as in NVIDIA DGX Spark), sm_121.
+  DEVICE_CC = cc121
 endif
 ifeq ($(use_device_arch),auto)
-  # Use nvidia-smi to detect the GPU architecture
-  GPU_ARCH := $(shell nvidia-smi --query-gpu=compute_cap --format=csv,noheader,nounits | awk -F. '{print "cc" $$1 $$2}')
-  CXXFLAGS += -gpu=ptxinfo,$(GPU_ARCH),maxregcount:
-  LDFLAGS  += -gpu=ptxinfo,$(GPU_ARCH),maxregcount:
+  # Use nvidia-smi to detect the GPU architecture.
+  # nvidia-smi prints one line per GPU; only the first one is used, so that
+  # a node with several GPUs does not produce "-gpu=ptxinfo,cc100 cc100 ...".
+  GPU_CC := $(shell nvidia-smi --query-gpu=compute_cap --format=csv,noheader,nounits 2>/dev/null | head -n 1)
+  ifeq ($(strip $(GPU_CC)),)
+    $(error use_device_arch = auto: no GPU detected. \
+      nvidia-smi is unavailable or reports no device. \
+      Set use_device_arch to an explicit architecture such as blackwell or hopper, \
+      or to all-major when building on a node without a GPU.)
+  endif
+  DEVICE_CC = cc$(subst .,,$(GPU_CC))
 endif
+ifeq ($(use_device_arch),all-major)
+  # Binary code for every major architecture supported by nvc++.
+  # Use it when the build node has no GPU or a different one than the run node.
+  DEVICE_CC = ccall-major
+endif
+
+# Detect a value that matched none of the branches above.
+ifeq ($(strip $(DEVICE_CC)),)
+  $(error use_device_arch = '$(use_device_arch)' is not supported. \
+    See the use_device_arch branches in Makefile_target.inc \
+    for the accepted values.)
+endif
+CXXFLAGS += -gpu=ptxinfo,$(DEVICE_CC),maxregcount:
+LDFLAGS  += -gpu=ptxinfo,$(DEVICE_CC),maxregcount:
 
 endif # use_alt_accel
 

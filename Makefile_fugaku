@@ -78,7 +78,17 @@ use_alt_accel = no
 # device code implementation (currently only openacc is available).
 use_accel_impl = openacc
 
-# use_device_arch = {kepler, pascal, volta, ampere, hopper, rumors, auto}
+# use_device_arch = {kepler, pascal, volta, ampere, hopper, blackwell, gb10,
+#                    auto, all-major}
+# device architecture for nvc++ (-gpu=ccXY).
+# blackwell: data centre Blackwell, B100/B200/GB200 (sm_100). "rumors" is
+#            accepted as its former name.
+# gb10:      GB10 as in NVIDIA DGX Spark (sm_121).
+# auto:      using nvidia-smi (first GPU only). It stops with an error if
+#            no GPU can be detected.
+# all-major: binary code for every major architecture known to nvc++.
+#            Use it when the build node has no GPU or a different one
+#            than the run node.
 # device architecture.
 # auto: using nvidia-smi, which might not be available in some environments
 #       (such as on systems at Univ. Tsukuba).

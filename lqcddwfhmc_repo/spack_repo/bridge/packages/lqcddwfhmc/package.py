@@ -29,6 +29,7 @@ class Lqcddwfhmc(MakefilePackage):
     variant('doxygen', default=False, description='Enable Doxygen documentation')
 
     depends_on("cxx", type="build")
+    depends_on("cpio", type="build")  # src/Makefile cpinclude uses cpio
 
     depends_on('mpi', when='+mpi')
     depends_on('fftw@3:', when='+fftw')
@@ -36,7 +37,14 @@ class Lqcddwfhmc(MakefilePackage):
     depends_on('doxygen', when='+doxygen')
 
     # OpenACC accelerator code requires the NVIDIA HPC SDK compiler (restrict keyword, OpenACC pragmas)
-    requires('%nvhpc', when='+gpu', msg='GPU support via OpenACC requires the NVIDIA HPC SDK compiler (nvhpc)')
+    requires('%cxx=nvhpc', when='+gpu', msg='GPU support via OpenACC requires the NVIDIA HPC SDK compiler (nvhpc)')
+    # Values of use_device_arch in Makefile_target.inc. 'auto' runs nvidia-smi at
+    # build time and stops with an error on a node without a GPU.
+    variant('device_arch', default='auto',
+            values=('auto', 'kepler', 'pascal', 'volta', 'ampere', 'hopper',
+                    'blackwell', 'gb10', 'all-major'),
+            multi=False, when='+gpu',
+            description='GPU architecture for nvc++ -gpu=ccXY (blackwell = cc100)')
 
     def edit(self, spec, prefix):
         makefile = join_path(self.stage.source_path, 'Makefile')
@@ -61,6 +69,8 @@ class Lqcddwfhmc(MakefilePackage):
         # The benchmark executable needs either USE_ALT_QXS or USE_ALT_ACCEL to define IMPL.
         filter.filter(r'^\s*use_alt_qxs =.*', 'use_alt_qxs = {0}'.format('no' if '+gpu' in spec else 'yes'))
         filter.filter(r'^\s*use_alt_accel =.*', 'use_alt_accel = {0}'.format('yes' if "+gpu" in spec else 'no'))
+        if '+gpu' in spec:
+            filter.filter(r'^\s*use_device_arch =.*', 'use_device_arch = {0}'.format(spec.variants['device_arch'].value))
         if '+mpi' in spec:
             filter.filter('CXX =.*', 'CXX = {0}'.format(spec['mpi'].mpicxx))
         
@@ -93,5 +103,8 @@ class Lqcddwfhmc(MakefilePackage):
         mkdirp(prefix.bin)
         install('benchmark_hmc_dwf/hmc_dwf_eo.elf', prefix.bin)
         mkdirp(prefix.share.bridge)
-        for f in find('.', 'benchmark_hmc_dwf/*.yaml'):
+        # run inputs: YAML, rational-approximation tables, and the initial config
+        # (HMC_DWF_Nf2p1_eo.yaml reads ../conf_04040408.txt relative to the run dir)
+        for f in find('.', 'benchmark_hmc_dwf/*.yaml') + find('.', 'benchmark_hmc_dwf/parameter_rational.*'):
             install(f, prefix.share.bridge)
+        install('conf_04040408.txt', prefix.share)
